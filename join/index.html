@@ -214,6 +214,7 @@
   async function start() {
     show('error', false);
     if (!token) { status(''); show('paste'); return; }
+    show('paste', false); show('invite', false); show('event', false);
     status('Opening your invitation…');
     try {
       me = await ensureUser();
