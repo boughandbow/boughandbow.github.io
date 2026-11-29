@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Join a gift tree · Bough &amp; Bow</title>
+<meta name="description" content="You're invited to a Bough & Bow gift tree. Add your wishlist and see everyone's.">
+<style>
+  :root { --canvas:#F7F3EB; --surface:#FFFDF8; --primary:#A32D38; --green:#1F3B2E; --botanical:#294C3C;
+          --text:#292723; --muted:#6F685E; --brass:#B59A68; --border:#E5DED2; --tag:#EFE6D5; --tan:#E8D9C1; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--canvas); color:var(--text); font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
+  h1, h2, h3, .serif { font-family: Georgia, "Times New Roman", serif; font-weight: 400; }
+  h1 { font-size: 30px; margin: 4px 0 2px; line-height: 1.15; }
+  h2 { font-size: 22px; margin: 28px 0 8px; }
+  h3 { font-size: 18px; margin: 0; }
+  .brand { display:flex; align-items:center; gap:8px; color:var(--green); font-family: Georgia, serif; font-size: 17px; letter-spacing:.02em; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; margin:12px 0; }
+  .scene { width:100%; aspect-ratio: 5 / 6; border-radius:10px; overflow:hidden; background:var(--tag); border:1px solid var(--border); display:block; }
+  button, .btn { appearance:none; border:0; border-radius:8px; min-height:44px; padding:10px 16px; font:inherit; font-weight:600; cursor:pointer;
+                 background:var(--green); color:#fff; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+  button.secondary, .btn.secondary { background:var(--tan); color:var(--text); }
+  button.quiet { background:transparent; color:var(--primary); font-weight:500; padding:10px 8px; }
+  button:disabled { opacity:.55; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .stack > * + * { margin-top: 10px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  input, textarea { width:100%; min-height:44px; border:1px solid var(--border); border-radius:6px; padding:10px 12px; font:inherit; background:#fff; color:var(--text); }
+  input:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 3px solid rgba(31,59,46,.35); outline-offset: 1px; }
+  .wish { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--border); }
+  .wish:first-of-type { border-top:0; }
+  .wish .t { flex:1; min-width:0; }
+  .wish .title { font-weight:600; overflow-wrap:anywhere; }
+  .price { color: var(--botanical); font-variant-numeric: tabular-nums; }
+  .pill { display:inline-block; background:var(--tag); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--muted); }
+  .error { background:#FBEAEA; border:1px solid #E8C4C4; color:#7A1F27; border-radius:8px; padding:12px; margin:12px 0; }
+  .note { background:var(--tag); border-radius:8px; padding:12px; margin:12px 0; font-size:14px; }
+  .hidden { display:none !important; }
+  footer { margin-top:32px; font-size:13px; color:var(--muted); }
+  footer a { color: var(--muted); }
+  a { color: var(--botanical); }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand" aria-hidden="true">🌲🎀 Bough &amp; Bow</div>
+
+  <div id="status" class="card muted" role="status" aria-live="polite">Opening your invitation…</div>
+  <div id="error" class="error hidden" role="alert"></div>
+
+  <!-- paste a link when the page is opened without one -->
+  <section id="paste" class="hidden card stack">
+    <h1>Join a gift tree</h1>
+    <p class="muted">Paste the invite link a friend sent you.</p>
+    <label for="pasteInput">Invite link</label>
+    <input id="pasteInput" autocomplete="off" placeholder="https://…">
+    <button id="pasteGo">Continue</button>
+  </section>
+
+  <!-- invitation preview + join -->
+  <section id="invite" class="hidden">
+    <p class="muted" id="inviteFrom"></p>
+    <h1 id="inviteTitle"></h1>
+    <p class="muted" id="inviteMeta"></p>
+    <canvas id="previewScene" class="scene" width="1000" height="1200" role="img" aria-label="The host's decorated tree"></canvas>
+    <form id="joinForm" class="card stack">
+      <div>
+        <label for="nameInput">Your first name (what friends will see)</label>
+        <input id="nameInput" maxlength="40" autocomplete="given-name" required>
+      </div>
+      <button type="submit" id="joinBtn">Join and add my wishlist</button>
+      <p class="small muted">No account or app needed. Only your name and the wishes you add are shared with this group.</p>
+    </form>
+  </section>
+
+  <!-- joined event -->
+  <section id="event" class="hidden">
+    <h1 id="eventTitle"></h1>
+    <p class="muted" id="eventMeta"></p>
+    <canvas id="eventScene" class="scene" width="1000" height="1200" role="img" aria-label="The shared tree, one ornament per person"></canvas>
+
+    <h2>My wishlist</h2>
+    <div class="card">
+      <div id="myWishes"></div>
+      <form id="wishForm" class="stack" style="margin-top:8px">
+        <div><label for="wTitle">Wish</label><input id="wTitle" maxlength="120" required placeholder="Wool scarf, a good novel…"></div>
+        <div><label for="wUrl">Link (optional)</label><input id="wUrl" inputmode="url" maxlength="2048" placeholder="https://"></div>
+        <div class="row">
+          <div style="flex:1;min-width:120px"><label for="wPrice">Price (optional)</label><input id="wPrice" inputmode="decimal" placeholder="$25"></div>
+          <div style="flex:2;min-width:180px"><label for="wNote">Note for everyone (optional)</label><input id="wNote" maxlength="280" placeholder="Size M, blue if possible"></div>
+        </div>
+        <div class="row"><button type="submit" id="wSave">Add wish</button><button type="button" class="secondary hidden" id="wCancel">Cancel</button></div>
+      </form>
+    </div>
+
+    <div id="others"></div>
+    <p class="small muted" id="disclosure">Bough &amp; Bow may earn a small commission from purchases made through store links, at no extra cost to you.</p>
+
+    <div class="row" style="margin-top:12px"><button class="secondary" id="refreshBtn">Refresh</button></div>
+
+    <div class="note" id="appNote"></div>
+
+    <div class="row small" style="margin-top:20px">
+      <button class="quiet" id="leaveBtn">Leave this group</button>
+      <button class="quiet" id="deleteBtn">Delete my shared data</button>
+    </div>
+  </section>
+
+  <footer>
+    <a href="https://docs.google.com/document/d/1mhbw2eCFI2PzFBd4grrNTbLN9ZKPDhKXV-SVAqNcoVE/view" target="_blank" rel="noopener">Privacy</a> ·
+    <a href="mailto:BoughAndBow@gmail.com?subject=Report%20a%20concern">Report a concern</a> ·
+    <a href="https://apps.apple.com/app/id6840502057">Bough &amp; Bow for iPhone</a>
+  </footer>
+</main>
+
+<script src="scene.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+(() => {
+  // ── config (all public by design; access is enforced by the database rules) ──
+  const CFG = {
+    url: 'https://tzssddyalmuodcucamez.supabase.co',
+    key: 'sb_publishable_bZCVHcUAomq0GR0wDXugew_IPRsJEia',
+    sovrn: 'd35d0018d9bf6c757783a8d1ba56ad56',
+    amazonTag: 'boughandbow-20',
+    appStore: 'https://apps.apple.com/app/id6840502057',
+    scheme: 'boughandbow://join/',
+  };
+  const $ = (id) => document.getElementById(id);
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
+  const status = (msg) => { $('status').textContent = msg; show('status', !!msg); };
+  const fail = (msg, retry) => {
+    const e = $('error'); e.textContent = msg + ' ';
+    if (retry) { const b = document.createElement('button'); b.className = 'secondary'; b.textContent = 'Try again'; b.onclick = () => { show('error', false); retry(); }; e.appendChild(b); }
+    show('error', true);
+  };
+  const money = (c) => c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: c % 100 ? 2 : 0 });
+  const parseMoney = (s) => { const v = parseFloat(String(s || '').replace(/[^0-9.]/g, '')); return isFinite(v) ? Math.round(v * 100) : null; };
+  const fmtDate = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  const isNetwork = (e) => !navigator.onLine || /fetch|network|Failed to fetch|Load failed/i.test(String(e && (e.message || e)));
+
+  // same rules as src/platform/links.ts
+  function normalizeUrl(raw) {
+    const s = String(raw || '').trim(); if (!s) return null;
+    const w = /^https?:\/\//i.test(s) ? s : (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(s) ? 'https://' + s : null);
+    if (!w) return null; try { return new URL(w).toString(); } catch { return null; }
+  }
+  function wrapLink(raw) {
+    const url = normalizeUrl(raw); if (!url) return null;
+    const u = new URL(url);
+    if (/(^|\.)amazon\.[a-z.]+$/i.test(u.hostname) || /(^|\.)amzn\.(to|com)$/i.test(u.hostname)) { u.searchParams.set('tag', CFG.amazonTag); return u.toString(); }
+    return 'https://redirect.viglink.com?key=' + encodeURIComponent(CFG.sovrn) + '&u=' + encodeURIComponent(url);
+  }
+
+  // ── token ──
+  function tokenFrom(input) {
+    const s = String(input || '').trim(); if (!s) return null;
+    const m = s.match(/[#/?&=]([A-Za-z0-9_-]{20,})\s*$/) || s.match(/^([A-Za-z0-9_-]{20,})$/);
+    return m ? m[1] : null;
+  }
+  let token = tokenFrom(location.hash) || tokenFrom(new URLSearchParams(location.search).get('t'));
+
+  // ── scene (mirrors src/core/deriveScene.ts for the shared case) ──
+  const imgCache = {};
+  const img = (p) => imgCache[p] || (imgCache[p] = new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = '../' + p; }));
+  async function drawScene(canvas, ev, memberCount) {
+    const S = window.SCENE; if (!S) return;
+    const sp = S.species[ev.species_id] || S.species[S.defaults.species];
+    const st = S.settings[ev.setting_id] || S.settings[S.defaults.setting];
+    const W = canvas.width, H = canvas.height, L = st.layout, crop = L.crop;
+    const sx = W / crop.w, sy = H / crop.h;
+    const toX = (n) => (n - crop.x) * sx, toY = (n) => (n - crop.y) * sy;
+    const treeH = L.treeHeight * sy, treeW = treeH * (1024 / 1536);
+    const left = toX(L.treeAnchor.x) - sp.potBase.x * treeW, top = toY(L.treeAnchor.y) - sp.potBase.y * treeH;
+    const tx = (n) => left + n * treeW, ty = (n) => top + n * treeH;
+    const jobs = [[st.background, toX(0), toY(0), sx, sy]];
+    if (sp.shadow) jobs.push([sp.shadow, left, top, treeW, treeH]);
+    jobs.push([sp.tree, left, top, treeW, treeH]);
+    const o = S.ornament;
+    sp.ornamentSlots.slice(0, memberCount).forEach((slot) => {
+      const w = sp.ornamentBaseWidth * slot.scale * treeW, x = tx(slot.at.x) - o.hook.x * w, y = ty(slot.at.y) - o.hook.y * w;
+      jobs.push([o.fill, x, y, w, w], [o.frame, x, y, w, w]);
+    });
+    if (sp.frontBranches) jobs.push([sp.frontBranches, left, top, treeW, treeH]);
+    if (S.companion) {
+      const c = S.companion, w = c.width * treeW, x = tx(c.at.x) - 0.5 * w, y = ty(c.at.y) - 0.96 * w;
+      jobs.push([c.happy, x, y, w, w]);
+      if (ev.bow_accessory_id && c.accessories[ev.bow_accessory_id]) jobs.push([c.accessories[ev.bow_accessory_id], x, y, w, w]);
+    }
+    if (st.foreground) jobs.push([st.foreground, toX(0), toY(0), sx, sy]);
+    try {
+      const images = await Promise.all(jobs.map((j) => img(j[0])));
+      const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, W, H);
+      images.forEach((im, i) => { const [, x, y, w, h] = jobs[i]; ctx.drawImage(im, x, y, w, h); });
+      canvas.setAttribute('aria-label', `${sp.name} in ${st.name}, decorated with ${memberCount} ornament${memberCount === 1 ? '' : 's'}`);
+    } catch { /* art failed to load: the beige card stays, the page still works */ }
+  }
+
+  // ── supabase ──
+  if (!window.supabase) { status(''); fail('This page could not load. Check your connection.', () => location.reload()); return; }
+  const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'bough-and-bow-web' } });
+  async function ensureUser() {
+    const { data } = await sb.auth.getSession();
+    if (data.session) return data.session.user;
+    const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; return r.data.user;
+  }
+  let me = null, eventId = null, editing = null;
+
+  async function start() {
+    show('error', false);
+    if (!token) { status(''); show('paste'); return; }
+    status('Opening your invitation…');
+    try {
+      me = await ensureUser();
+      const { data, error } = await sb.rpc('preview_invite', { p_token: token }); if (error) throw error;
+      const p = data && data[0];
+      if (!p || p.status !== 'ok') {
+        status('');
+        const why = { revoked: 'This invite link was replaced by a newer one.', expired: 'This invite link has expired.', not_found: "This invite link doesn't work." }[p && p.status] || "This invite link doesn't work.";
+        fail(why + ' Ask the person who invited you for a new link.'); show('paste'); return;
+      }
+      eventId = p.event_id;
+      if (p.already_member) return openEvent();
+      status('');
+      $('inviteFrom').textContent = (p.host_name || 'A friend') + ' invited you to';
+      $('inviteTitle').textContent = p.title;
+      $('inviteMeta').textContent = [fmtDate(p.event_date), p.member_count + (p.member_count === 1 ? ' person' : ' people') + ' so far'].filter(Boolean).join(' · ');
+      show('invite');
+      drawScene($('previewScene'), p, p.member_count);
+      $('nameInput').focus();
+    } catch (e) {
+      status(''); fail(isNetwork(e) ? "You're offline or the connection dropped." : 'Something went wrong opening this invite.', start);
+    }
+  }
+
+  $('joinForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const name = $('nameInput').value.trim(); if (!name) return;
+    $('joinBtn').disabled = true; show('error', false);
+    try {
+      const { error } = await sb.rpc('join_event', { p_token: token, p_display_name: name }); if (error) throw error;
+      show('invite', false); await openEvent();
+    } catch (e) {
+      const msg = /invite_invalid/.test(e.message) ? 'This invite link stopped working. Ask for a new one.'
+        : /too_many_members/.test(e.message) ? 'This group is full (50 people).'
+        : isNetwork(e) ? "You're offline. Your name is still here; try again." : 'Joining failed. Please try again.';
+      fail(msg);
+    } finally { $('joinBtn').disabled = false; }
+  });
+
+  async function openEvent() {
+    status('Loading the tree…');
+    try {
+      const [evR, memR, wishR] = await Promise.all([
+        sb.from('events').select('*').eq('id', eventId).maybeSingle(),
+        sb.from('event_members').select('*').eq('event_id', eventId).order('joined_at'),
+        sb.from('wishes').select('*').eq('event_id', eventId).order('sort_order').order('created_at'),
+      ]);
+      for (const r of [evR, memR, wishR]) if (r.error) throw r.error;
+      if (!evR.data) { status(''); show('event', false); fail("You're no longer in this group, or the host stopped sharing it."); return; }
+      status(''); render(evR.data, memR.data, wishR.data); show('event');
+    } catch (e) {
+      status(''); fail(isNetwork(e) ? "You're offline. Showing nothing new yet." : "Couldn't load the group.", openEvent);
+    }
+  }
+
+  function wishRow(w, mine) {
+    const row = document.createElement('div'); row.className = 'wish';
+    const t = document.createElement('div'); t.className = 't';
+    const title = document.createElement('div'); title.className = 'title'; title.textContent = w.title; t.appendChild(title);
+    const meta = document.createElement('div'); meta.className = 'small muted';
+    if (w.price_cents != null) { const p = document.createElement('span'); p.className = 'price'; p.textContent = money(w.price_cents); meta.appendChild(p); }
+    if (w.note) meta.appendChild(document.createTextNode((w.price_cents != null ? ' · ' : '') + w.note));
+    if (meta.childNodes.length) t.appendChild(meta);
+    row.appendChild(t);
+    const actions = document.createElement('div'); actions.className = 'row';
+    const link = wrapLink(w.url);
+    if (link) { const a = document.createElement('a'); a.className = 'btn secondary'; a.href = link; a.target = '_blank'; a.rel = 'noopener sponsored'; a.textContent = 'Open'; a.setAttribute('aria-label', 'Open link for ' + w.title); actions.appendChild(a); }
+    if (mine) {
+      const e = document.createElement('button'); e.className = 'quiet'; e.textContent = 'Edit'; e.onclick = () => startEdit(w); actions.appendChild(e);
+      const d = document.createElement('button'); d.className = 'quiet'; d.textContent = 'Remove'; d.onclick = () => removeWish(w); actions.appendChild(d);
+    }
+    row.appendChild(actions);
+    return row;
+  }
+
+  function render(ev, members, wishes) {
+    $('eventTitle').textContent = ev.title;
+    $('eventMeta').textContent = [fmtDate(ev.event_date), members.map((m) => m.display_name).join(', ')].filter(Boolean).join(' · ');
+    drawScene($('eventScene'), ev, members.length);
+    const mineBox = $('myWishes'); mineBox.textContent = '';
+    const mine = wishes.filter((w) => w.owner_id === me.id);
+    if (!mine.length) { const p = document.createElement('p'); p.className = 'muted small'; p.textContent = 'Nothing yet. Add a few things you would love.'; mineBox.appendChild(p); }
+    mine.forEach((w) => mineBox.appendChild(wishRow(w, true)));
+    const others = $('others'); others.textContent = '';
+    members.filter((m) => m.user_id !== me.id).forEach((m) => {
+      const h = document.createElement('h2'); h.textContent = m.display_name + (m.role === 'owner' ? "'s wishlist (host)" : "'s wishlist"); others.appendChild(h);
+      const card = document.createElement('div'); card.className = 'card';
+      const theirs = wishes.filter((w) => w.owner_id === m.user_id);
+      if (!theirs.length) { const p = document.createElement('p'); p.className = 'muted small'; p.style.margin = 0; p.textContent = 'No wishes yet.'; card.appendChild(p); }
+      theirs.forEach((w) => card.appendChild(wishRow(w, false)));
+      others.appendChild(card);
+    });
+    const isOwner = ev.owner_id === me.id;
+    show('leaveBtn', !isOwner);
+    $('appNote').textContent = isIOS
+      ? 'On iPhone? Bough & Bow keeps your own gift plans private, with budgets, a living tree and a home screen widget.'
+      : 'Bough & Bow is on iPhone for now. You can keep using this page to share your wishlist with the group.';
+    if (isIOS) {
+      const r = document.createElement('div'); r.className = 'row'; r.style.marginTop = '10px';
+      const open = document.createElement('a'); open.className = 'btn'; open.href = CFG.scheme + token; open.textContent = 'Open in the app';
+      const get = document.createElement('a'); get.className = 'btn secondary'; get.href = CFG.appStore; get.textContent = 'Get the app';
+      r.append(open, get); $('appNote').appendChild(r);
+    }
+  }
+
+  function startEdit(w) {
+    editing = w; $('wTitle').value = w.title; $('wUrl').value = w.url || ''; $('wPrice').value = w.price_cents == null ? '' : (w.price_cents / 100).toString(); $('wNote').value = w.note || '';
+    $('wSave').textContent = 'Save changes'; show('wCancel'); $('wTitle').focus();
+  }
+  function resetForm() { editing = null; $('wishForm').reset(); $('wSave').textContent = 'Add wish'; show('wCancel', false); }
+  $('wCancel').onclick = resetForm;
+
+  $('wishForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); show('error', false);
+    const title = $('wTitle').value.trim(); if (!title) return;
+    const rawUrl = $('wUrl').value.trim(); const url = rawUrl ? normalizeUrl(rawUrl) : null;
+    if (rawUrl && !url) { fail('That link doesn\'t look right. It should start with https://'); return; }
+    const row = { title, url, price_cents: parseMoney($('wPrice').value), note: $('wNote').value.trim() || null };
+    $('wSave').disabled = true;
+    try {
+      const r = editing ? await sb.from('wishes').update(row).eq('id', editing.id)
+                        : await sb.from('wishes').insert({ id: crypto.randomUUID(), event_id: eventId, sort_order: Date.now() % 2147483647, ...row });
+      if (r.error) throw r.error;
+      resetForm(); await openEvent(); $('wTitle').focus();
+    } catch (err) {
+      fail(isNetwork(err) ? "You're offline. Your wish is still in the form; try again." : 'That wish could not be saved.');
+    } finally { $('wSave').disabled = false; }
+  });
+
+  async function removeWish(w) {
+    if (!confirm('Remove "' + w.title + '" from your wishlist?')) return;
+    const r = await sb.from('wishes').delete().eq('id', w.id);
+    if (r.error) fail(isNetwork(r.error) ? "You're offline. Try again." : 'Could not remove it.'); else openEvent();
+  }
+  $('refreshBtn').onclick = openEvent;
+  $('leaveBtn').onclick = async () => {
+    if (!confirm('Leave this group? Your wishes here will be removed.')) return;
+    const r = await sb.from('event_members').delete().eq('event_id', eventId).eq('user_id', me.id);
+    if (r.error) return fail('Could not leave. Try again.');
+    show('event', false); status('You left the group.');
+  };
+  $('deleteBtn').onclick = async () => {
+    if (!confirm('Delete your name and wishes from every group on this browser? This cannot be undone.')) return;
+    const r = await sb.rpc('delete_my_account');
+    if (r.error) return fail('Could not delete. Try again.');
+    await sb.auth.signOut(); show('event', false); status('Your shared data was deleted.');
+  };
+  $('pasteGo').onclick = () => { const t = tokenFrom($('pasteInput').value); if (!t) return fail('That doesn\'t look like an invite link.'); token = t; history.replaceState(null, '', '#' + t); show('paste', false); start(); };
+  window.addEventListener('hashchange', () => { const t = tokenFrom(location.hash); if (t && t !== token) { token = t; start(); } });
+  start();
+})();
+</script>
+</body>
+</html>
