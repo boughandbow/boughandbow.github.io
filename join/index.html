@@ -203,13 +203,32 @@
 
   // ── supabase ──
   if (!window.supabase) { status(''); fail('This page could not load. Check your connection.', () => location.reload()); return; }
-  const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'bough-and-bow-web' } });
+  // Some mobile browsers drop or block localStorage mid-visit; keep a memory copy so the sign-in survives the page.
+  let me = null;
+  const mem = {};
+  const storage = {
+    getItem: (k) => { try { const v = localStorage.getItem(k); if (v != null) return v; } catch {} return k in mem ? mem[k] : null; },
+    setItem: (k, v) => { mem[k] = v; try { localStorage.setItem(k, v); } catch {} },
+    removeItem: (k) => { delete mem[k]; try { localStorage.removeItem(k); } catch {} },
+  };
+  const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'bough-and-bow-web', storage } });
   async function ensureUser() {
     const { data } = await sb.auth.getSession();
-    if (data.session) return data.session.user;
-    const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; return r.data.user;
+    if (data.session && data.session.expires_at * 1000 > Date.now() + 30000) { me = data.session.user; return me; }
+    if (data.session) { const r = await sb.auth.refreshSession(); if (!r.error && r.data.session) { me = r.data.session.user; return me; } }
+    const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; me = r.data.user; return me;
   }
-  let me = null, eventId = null, editing = null;
+  // Run a database call as a signed-in guest; if the sign-in was lost (401/permission), sign in again once and retry.
+  async function asGuest(fn) {
+    await ensureUser();
+    let r = await fn();
+    if (r.error && (r.status === 401 || /permission denied|JWT|not_signed_in/i.test(r.error.message || ''))) {
+      try { await sb.auth.signOut({ scope: 'local' }); } catch {}
+      await ensureUser(); r = await fn();
+    }
+    return r;
+  }
+  let eventId = null, editing = null;
 
   async function start() {
     show('error', false);
@@ -217,8 +236,7 @@
     show('paste', false); show('invite', false); show('event', false);
     status('Opening your invitation…');
     try {
-      me = await ensureUser();
-      const { data, error } = await sb.rpc('preview_invite', { p_token: token }); if (error) throw error;
+      const { data, error } = await asGuest(() => sb.rpc('preview_invite', { p_token: token })); if (error) throw error;
       const p = data && data[0];
       if (!p || p.status !== 'ok') {
         status('');
@@ -244,12 +262,12 @@
     const name = $('nameInput').value.trim(); if (!name) return;
     $('joinBtn').disabled = true; show('error', false);
     try {
-      const { error } = await sb.rpc('join_event', { p_token: token, p_display_name: name }); if (error) throw error;
+      const { error } = await asGuest(() => sb.rpc('join_event', { p_token: token, p_display_name: name })); if (error) throw error;
       show('invite', false); await openEvent();
     } catch (e) {
       const msg = /invite_invalid/.test(e.message) ? 'This invite link stopped working. Ask for a new one.'
         : /too_many_members/.test(e.message) ? 'This group is full (50 people).'
-        : isNetwork(e) ? "You're offline. Your name is still here; try again." : 'Joining failed. Please try again.';
+        : isNetwork(e) ? "You're offline. Your name is still here; try again." : 'Joining failed. Please try again. (' + (e.message || 'unknown') + ')';
       fail(msg);
     } finally { $('joinBtn').disabled = false; }
   });
@@ -257,6 +275,7 @@
   async function openEvent() {
     status('Loading the tree…');
     try {
+      await ensureUser();
       const [evR, memR, wishR] = await Promise.all([
         sb.from('events').select('*').eq('id', eventId).maybeSingle(),
         sb.from('event_members').select('*').eq('event_id', eventId).order('joined_at'),
@@ -335,8 +354,10 @@
     const row = { title, url, price_cents: parseMoney($('wPrice').value), note: $('wNote').value.trim() || null };
     $('wSave').disabled = true;
     try {
-      const r = editing ? await sb.from('wishes').update(row).eq('id', editing.id)
-                        : await sb.from('wishes').insert({ id: crypto.randomUUID(), event_id: eventId, sort_order: Date.now() % 2147483647, ...row });
+      const newId = editing ? null : crypto.randomUUID();
+      const r = await asGuest(() => editing ? sb.from('wishes').update(row).eq('id', editing.id)
+                        : sb.from('wishes').insert({ id: newId, event_id: eventId, sort_order: Date.now() % 2147483647, ...row }));
+      if (r.error && r.error.code === '23505') r.error = null; // the retry hit an insert that already landed
       if (r.error) throw r.error;
       resetForm(); await openEvent(); $('wTitle').focus();
     } catch (err) {
@@ -346,19 +367,19 @@
 
   async function removeWish(w) {
     if (!confirm('Remove "' + w.title + '" from your wishlist?')) return;
-    const r = await sb.from('wishes').delete().eq('id', w.id);
+    const r = await asGuest(() => sb.from('wishes').delete().eq('id', w.id));
     if (r.error) fail(isNetwork(r.error) ? "You're offline. Try again." : 'Could not remove it.'); else openEvent();
   }
   $('refreshBtn').onclick = openEvent;
   $('leaveBtn').onclick = async () => {
     if (!confirm('Leave this group? Your wishes here will be removed.')) return;
-    const r = await sb.from('event_members').delete().eq('event_id', eventId).eq('user_id', me.id);
+    const r = await asGuest(() => sb.from('event_members').delete().eq('event_id', eventId).eq('user_id', me.id));
     if (r.error) return fail('Could not leave. Try again.');
     show('event', false); status('You left the group.');
   };
   $('deleteBtn').onclick = async () => {
     if (!confirm('Delete your name and wishes from every group on this browser? This cannot be undone.')) return;
-    const r = await sb.rpc('delete_my_account');
+    const r = await asGuest(() => sb.rpc('delete_my_account'));
     if (r.error) return fail('Could not delete. Try again.');
     await sb.auth.signOut(); show('event', false); status('Your shared data was deleted.');
   };
